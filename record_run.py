@@ -33,7 +33,7 @@ def record_run(output_path='run.mp4', fps=5, cell_size=32, max_steps=1000):
 
         # condição de saída: comida coletada e posição na saída
         if agent.food_collected >= env.total_food:
-            path, positions = agent.find_shortest_end_path()
+            path = agent.find_shortest_end_path()
             if path is not None:
                 for d in path:
                     agent.direction = d

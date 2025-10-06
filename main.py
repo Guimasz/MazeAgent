@@ -44,9 +44,9 @@ def run(env, agent, max_steps=200):
 
         # se toda comida foi coletada, tentar caminho final até a saída conhecida
         if agent.food_collected >= env.total_food:
-            path, positions = agent.find_shortest_end_path()
+            path = agent.find_shortest_end_path()
             if path is not None:
-                for direction, expected_position in zip(path, positions):
+                for direction in path:
                     agent.direction = direction
                     sensor_data = env.get_sensor(agent.position, agent.direction)
                     agent.save_memory(sensor_data)

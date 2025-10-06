@@ -246,21 +246,21 @@ class Agent():
         """Retorna o caminho (direções) mais curto conhecido até 'S'.
 
         - Usa BFS sobre o mapa parcial `self.memory` para encontrar a célula marcada
-          com 'S'. Se encontrada, retorna a lista de direções a seguir e as
-          posições correspondentes (simuladas a partir da posição atual).
-        - Se a saída não está no mapa conhecido, retorna (None, []).
+          com 'S'. Se encontrada, retorna a lista de direções a seguir a partir da
+          posição atual.
+        - Se a saída não está no mapa conhecido, retorna ``None``.
 
         Nota: não altera o estado do agente (apenas calcula e retorna o caminho).
         """
 
         # Se não conhecemos nenhuma célula do mapa, nada a fazer
         if not self.memory:
-            return None, []
+            return None
 
         # Todas as posições que já foram marcadas como saída no mapa parcial
         exit_positions = {coord for coord, value in self.memory.items() if value == 'S'}
         if not exit_positions:
-            return None, []
+            return None
 
         # Mapeamento de direções para deslocamentos (dx, dy)
         direction_steps = {'N': (0, -1), 'S': (0, 1), 'O': (-1, 0), 'L': (1, 0)}
@@ -317,30 +317,30 @@ class Agent():
                         node = prev_node
                     path_dirs = list(reversed(rev_dirs))
 
-                    # simular posições a partir da posição atual usando as direções
-                    simulated = start
-                    visited_along_path = []
-                    for d in path_dirs:
-                        dx2, dy2 = direction_steps[d]
-                        simulated = (simulated[0] + dx2, simulated[1] + dy2)
-                        visited_along_path.append(simulated)
-
-                    return path_dirs, visited_along_path
+                    return path_dirs
 
                 # enfileirar para exploração posterior
                 queue.append(neighbor)
 
         # Não encontrou nenhum caminho conhecido até a saída
-        return None, []
-       
-        
-       
-   
+        return None
+
+
+    
   
         
         
         
+
         
 
 
+
+
+
     
+
+
+
+
+
