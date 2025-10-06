@@ -51,7 +51,6 @@ def run(env, agent, max_steps=200):
                     sensor_data = env.get_sensor(agent.position, agent.direction)
                     agent.save_memory(sensor_data)
                     agent.move()
-                    env.check_eaten_food(agent.position)
                     env.maze_print(agent)
                     print(f"Steps: {agent.steps}, Food collected: {agent.food_collected}/{agent.total_food}, Current score: {agent.food_collected * 10 - agent.steps}")
                     time.sleep(0.2)

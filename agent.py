@@ -1,5 +1,6 @@
 
-from collections import deque
+from collections import deque, namedtuple
+from typing import Dict, Optional, Tuple
 
 
 class Agent():
@@ -12,9 +13,8 @@ class Agent():
         self.steps = 0
         self.score = 0
         self.memory = {}  # mapa parcial conhecido: (x,y) -> 'X','_','o'
-        self.visited = {start_pos}  # conjunto de posições visitadas
         self.previous_position = None
-        self.visit_counts = {start_pos: 1}
+        self.visit_counts = {start_pos: 1}  # guarda posições visitadas e quantas vezes
         
         
     def collect_food(self):
@@ -37,7 +37,6 @@ class Agent():
         elif direction == 'L':
             self.position = (x + 1, y) # mover para leste (x aumenta)
         self.steps += 1
-        self.visited.add(self.position)
         self.visit_counts[self.position] = self.visit_counts.get(self.position, 0) + 1
         
         return self.position
@@ -98,111 +97,132 @@ class Agent():
         4) Na falta de opções novas, escolha qualquer direção possível (não parede).
         """
 
-        directions_order = ['N', 'L', 'S', 'O']
-        direction_priority = {d: idx for idx, d in enumerate(directions_order)}
-    
-        directions = {
-            # norte: linha 0, coluna 1
-            'N': {'dx': 0, 'dy': -1, 'sensor': (0, 1)},
-            # sul: linha 2, coluna 1
-            'S': {'dx': 0, 'dy': 1,  'sensor': (2, 1)},
-            # oeste: linha 1, coluna 0
-            'O': {'dx': -1, 'dy': 0,  'sensor': (1, 0)},
-            # leste: linha 1, coluna 2
-            'L': {'dx': 1,  'dy': 0,  'sensor': (1, 2)},
+        # Mapeamento de direções: cada direção contém o deslocamento (dx, dy) e posição no sensor 3x3
+        DIRECTIONS = {
+            'N': {'dx': 0, 'dy': -1, 'sensor_row': 0, 'sensor_col': 1},  # Norte
+            'S': {'dx': 0, 'dy': 1,  'sensor_row': 2, 'sensor_col': 1},  # Sul
+            'O': {'dx': -1, 'dy': 0, 'sensor_row': 1, 'sensor_col': 0},  # Oeste
+            'L': {'dx': 1,  'dy': 0, 'sensor_row': 1, 'sensor_col': 2},  # Leste
         }
+        
+        # Ordem de prioridade para desempate (N > L > S > O)
+        PRIORITY_ORDER = ['N', 'L', 'S', 'O']
+        priority_index = {direction: idx for idx, direction in enumerate(PRIORITY_ORDER)}
 
-        diagonals = [
-            {'offset': (-1, -1), 'sensor': (0, 0)},  # NO (linha 0, coluna 0) - noroeste
-            {'offset': (1, -1),  'sensor': (0, 2)},  # NE (linha 0, coluna 2) - nordeste
-            {'offset': (-1, 1),  'sensor': (2, 0)},  # SO (linha 2, coluna 0) - sudoeste
-            {'offset': (1, 1),   'sensor': (2, 2)},  # SE (linha 2, coluna 2) - sudeste
+        # Posições diagonais no sensor 3x3 e seus deslocamentos
+        DIAGONALS = [
+            {'dx': -1, 'dy': -1, 'sensor_row': 0, 'sensor_col': 0},  # Noroeste
+            {'dx': 1,  'dy': -1, 'sensor_row': 0, 'sensor_col': 2},  # Nordeste
+            {'dx': -1, 'dy': 1,  'sensor_row': 2, 'sensor_col': 0},  # Sudoeste
+            {'dx': 1,  'dy': 1,  'sensor_row': 2, 'sensor_col': 2},  # Sudeste
         ]
 
+        # Candidate é um registro leve para legibilidade: direction, position, visit_count, is_new, potential
+        Candidate = namedtuple('Candidate', ['direction', 'position', 'visit_count', 'is_new', 'potential'])
+
         agent_x, agent_y = self.position
+        walkable_directions = []  # Direções que não são parede
+        candidates = []  # Lista de Candidate
 
-        possible = []  # direções que não são parede
-        candidate_info = []
-
-        # 1) Buscar comida adjacente e coletar metadados
-        for d in directions_order:
-            info = directions[d]
-            row_idx, col_idx = info['sensor']
+        # PASSO 1: Verificar comida adjacente e coletar informações de cada direção
+        for direction in PRIORITY_ORDER:
+            info = DIRECTIONS[direction]
+            
+            # Ler célula do sensor (com proteção contra índice inválido)
             try:
-                cell = sensor_data[row_idx][col_idx]
-            except Exception:
-                cell = 'X'
+                cell_content = sensor_data[info['sensor_row']][info['sensor_col']]
+            except (IndexError, TypeError):
+                cell_content = 'X'  # Tratar erro como parede
 
-            if cell == 'X':
+            # Ignorar paredes
+            if cell_content == 'X':
                 continue
 
-            target = (agent_x + info['dx'], agent_y + info['dy'])
-            possible.append((d, target))
+            # Calcular posição absoluta da célula vizinha
+            neighbor_pos = (agent_x + info['dx'], agent_y + info['dy'])
+            walkable_directions.append((direction, neighbor_pos))
 
-            if cell == 'o':
-                self.direction = d
+            # PRIORIDADE MÁXIMA: comida adjacente - escolher imediatamente
+            if cell_content == 'o':
+                self.direction = direction
                 return
 
-            candidate_info.append({
-                'direction': d,
-                'target': target,
-                'visit_count': self.visit_counts.get(target, 0),
-                'is_unvisited': target not in self.visited,
-                'potential': self._estimate_future_opportunities(target)
-            })
+            # Guardar metadados para análise posterior
+            candidates.append(Candidate(
+                direction=direction,
+                position=neighbor_pos,
+                visit_count=self.visit_counts.get(neighbor_pos, 0),
+                is_new=neighbor_pos not in self.visit_counts,
+                potential=self._estimate_future_opportunities(neighbor_pos)
+            ))
 
-        # 2) Comida nas diagonais: escolher direção que minimiza distância até ela
-        if len(possible) > 1:
-            diagonal_targets = []
-            for diag in diagonals:
-                row_idx, col_idx = diag['sensor']
-                if sensor_data[row_idx][col_idx] == 'o':
-                    dx, dy = diag['offset']
-                    diagonal_targets.append((agent_x + dx, agent_y + dy))
+        # PASSO 2: Se há comida em diagonal, escolher direção que aproxima mais
+        if len(walkable_directions) > 1:
+            food_diagonals = []
+            
+            # Identificar comida nas diagonais
+            for diag in DIAGONALS:
+                try:
+                    if sensor_data[diag['sensor_row']][diag['sensor_col']] == 'o':
+                        diagonal_pos = (agent_x + diag['dx'], agent_y + diag['dy'])
+                        food_diagonals.append(diagonal_pos)
+                except (IndexError, TypeError):
+                    pass
 
-            if diagonal_targets:
-                best_dir = None
-                best_score = None
+            # Se encontrou comida diagonal, escolher direção que minimiza distância Manhattan
+            if food_diagonals:
+                best_direction = None
+                min_distance = float('inf')
 
-                for d, target in possible:
-                    score = min(abs(target[0] - fx) + abs(target[1] - fy) for fx, fy in diagonal_targets)
-                    if best_score is None or score < best_score:
-                        best_score = score
-                        best_dir = d
+                for direction, neighbor_pos in walkable_directions:
+                    # Distância até a comida diagonal mais próxima
+                    distance = min(
+                        abs(neighbor_pos[0] - food_x) + abs(neighbor_pos[1] - food_y)
+                        for food_x, food_y in food_diagonals
+                    )
+                    
+                    if distance < min_distance:
+                        min_distance = distance
+                        best_direction = direction
 
-                if best_dir is not None:
-                    self.direction = best_dir
+                if best_direction:
+                    self.direction = best_direction
                     return
 
-        # 3) Priorizar células novas
-        if candidate_info:
-            unvisited_candidates = [c for c in candidate_info if c['is_unvisited']]
+        # PASSO 3: Escolher melhor célula usando logica de priorização
+        if candidates:
+            new_cells = [c for c in candidates if c.is_new]
 
-            def candidate_key(c):
+            # Função de ordenação: prioriza potencial, evita revisitas, evita retrocesso, usa ordem de prioridade
+            def score_candidate(cand: Candidate):
+                
+                is_backtrack = (self.previous_position == cand.position)
+                
                 return (
-                    c['potential'],
-                    -c['visit_count'],
-                    0 if self.previous_position == c['target'] else 1,
-                    -direction_priority[c['direction']]
+                    cand.potential,           # 1º: maior potencial de exploração
+                    -cand.visit_count,        # 2º: menos visitada
+                    0 if is_backtrack else 1, # 3º: evitar retrocesso imediato
+                    -priority_index[cand.direction]  # 4º: ordem de prioridade N>L>S>O
                 )
 
-            if unvisited_candidates:
-                best_unvisited = max(unvisited_candidates, key=candidate_key)
-                self.direction = best_unvisited['direction']
+            # Escolher célula nova com melhor score
+            if new_cells:
+                best = max(new_cells, key=score_candidate) #key representa o criterio e max escolhe o maior segundo o criterio
+                self.direction = best.direction
                 return
 
-            # 4) Qualquer direção possível (preferir menos visitadas/potenciais)
-            best_candidate = max(candidate_info, key=candidate_key)
-            self.direction = best_candidate['direction']
+            # Se não há células novas, escolher a melhor entre as já visitadas
+            best = max(candidates, key=score_candidate) 
+            self.direction = best.direction
             return
 
-        # Retorno padrão (fallback determinístico)
+        # FALLBACK: se nenhuma direção é navegável, manter Norte
         self.direction = 'N'
 
         
         
     def _estimate_future_opportunities(self, target):
-        """Gera uma pontuação heurística para uma célula adjacente."""
+        """Gera uma pontuação para determinar celulas mais promissoras."""
 
         offsets = [(0, -1), (1, 0), (0, 1), (-1, 0)]
         score = 0.0
@@ -214,7 +234,7 @@ class Agent():
             if tile is None:
                 score += 1.0
             elif tile != 'X':
-                if neighbor not in self.visited:
+                if neighbor not in self.visit_counts:
                     score += 0.7
                 else:
                     score += 0.2
@@ -223,61 +243,94 @@ class Agent():
 
     
     def find_shortest_end_path(self):
-        """Calcula e executa o caminho mais curto conhecido até a saída 'S'.
+        """Retorna o caminho (direções) mais curto conhecido até 'S'.
 
-        Procura a célula marcada com 'S' em ``self.memory`` (presume-se que o
-        mapa contenha apenas uma saída) e executa um BFS para descobrir a
-        sequência mínima de passos até ela. Depois de encontrada, o agente
-        percorre o caminho de fato (chamando ``self.move()``) e a função retorna
-        as direções e as posições efetivamente visitadas.
+        - Usa BFS sobre o mapa parcial `self.memory` para encontrar a célula marcada
+          com 'S'. Se encontrada, retorna a lista de direções a seguir e as
+          posições correspondentes (simuladas a partir da posição atual).
+        - Se a saída não está no mapa conhecido, retorna (None, []).
+
+        Nota: não altera o estado do agente (apenas calcula e retorna o caminho).
         """
 
+        # Se não conhecemos nenhuma célula do mapa, nada a fazer
         if not self.memory:
             return None, []
 
+        # Todas as posições que já foram marcadas como saída no mapa parcial
         exit_positions = {coord for coord, value in self.memory.items() if value == 'S'}
         if not exit_positions:
             return None, []
 
-        direction_steps = {
-            'N': (0, -1),
-            'S': (0, 1),
-            'O': (-1, 0),
-            'L': (1, 0),
-        }
+        # Mapeamento de direções para deslocamentos (dx, dy)
+        direction_steps = {'N': (0, -1), 'S': (0, 1), 'O': (-1, 0), 'L': (1, 0)}
 
-        queue = deque([(self.position, [])])
-        explored_positions = {self.position} # conjunto de posições já exploradas(comeca com a posicao atual)
+        # BFS inicializado com a posição atual
+        start = self.position
+        queue = deque([start])
 
-        def is_walkable(coord: tuple[int, int]) -> bool:
+        # parent map: parent[pos] = posição anterior no caminho (None para start)
+        parent: Dict[Tuple[int, int], Optional[Tuple[int, int]]] = {start: None}
+        # parent_dir: direção usada para chegar em `pos` a partir do parent
+        parent_dir: Dict[Tuple[int, int], str] = {}
+
+        # Função utilitária: verifica se uma célula é navegável (conhecida e não parede)
+        def is_walkable(coord: Tuple[int, int]) -> bool:
             tile = self.memory.get(coord)
-            return tile is not None and tile != 'X'
+            return (tile is not None) and (tile != 'X')
 
+        # BFS: enfileiramos apenas posições; ao descobrir um vizinho registramos seu pai
         while queue:
-            current_position, path_to_here = queue.popleft()
+            current = queue.popleft()
 
-            if current_position in exit_positions:
-                visited_along_path = []
-                simulated_position = self.position
+            # Explorar vizinhos ortogonais
+            for dir_name, (dx, dy) in direction_steps.items():
+                neighbor = (current[0] + dx, current[1] + dy)
 
-                for direction in path_to_here:
-                    dx, dy = direction_steps[direction]
-                    simulated_position = (simulated_position[0] + dx, simulated_position[1] + dy)
-                    visited_along_path.append(simulated_position)
-
-                return path_to_here, visited_along_path
-
-            for direction_name, (dx, dy) in direction_steps.items():
-                candidate_position = (current_position[0] + dx, current_position[1] + dy)
-
-                if candidate_position in explored_positions:
+                # ignorar se já descoberto ou não navegável
+                if neighbor in parent:
                     continue
-                if not is_walkable(candidate_position):
+                if not is_walkable(neighbor):
                     continue
 
-                explored_positions.add(candidate_position)
-                queue.append((candidate_position, path_to_here + [direction_name]))
+                # registrar parent e direção usada para chegar aqui
+                parent[neighbor] = current
+                parent_dir[neighbor] = dir_name
 
+                # se este vizinho é uma saída, reconstruir o caminho via parents
+                if neighbor in exit_positions:
+                    # reconstruir direções do destino até a origem (em ordem reversa)
+                    rev_dirs = []
+                    node: Tuple[int, int] = neighbor
+                    
+                    # Subir pelos parents até atingir start (parent == None).
+                    while True:
+                        prev_node = parent.get(node)
+                        if prev_node is None:
+                            break
+                        # direção usada para chegar em `node` pode não existir em casos inesperados
+                        dir_to_node = parent_dir.get(node)
+                        if dir_to_node is None:
+                            # mapeamento inconsistente: interromper reconstrução
+                            break
+                        rev_dirs.append(dir_to_node)
+                        node = prev_node
+                    path_dirs = list(reversed(rev_dirs))
+
+                    # simular posições a partir da posição atual usando as direções
+                    simulated = start
+                    visited_along_path = []
+                    for d in path_dirs:
+                        dx2, dy2 = direction_steps[d]
+                        simulated = (simulated[0] + dx2, simulated[1] + dy2)
+                        visited_along_path.append(simulated)
+
+                    return path_dirs, visited_along_path
+
+                # enfileirar para exploração posterior
+                queue.append(neighbor)
+
+        # Não encontrou nenhum caminho conhecido até a saída
         return None, []
        
         
