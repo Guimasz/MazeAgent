@@ -283,7 +283,7 @@ class Agent():
         while queue:
             current = queue.popleft()
 
-            # Explorar vizinhos ortogonais
+            # Explorar vizinhos ortogonais na ordem N, S, O, L
             for dir_name, (dx, dy) in direction_steps.items():
                 neighbor = (current[0] + dx, current[1] + dy)
 
