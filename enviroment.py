@@ -23,38 +23,42 @@ class Enviroment:
         return False    
         
     def get_sensor(self, agent_position, agent_direction):
-        """Retorna uma matriz 3x3 com os caracteres ao redor do agente.
+        """Retorna uma matriz 3x3 com a contagem de comidas em cada direção.
 
-        agent_position: tupla (x,y)
-        
-        agent_direction: um caractere/label a ser colocado no centro (ex: 'N','S','L','O')
-
-        Posições fora do mapa são tratadas como 'X' (parede).
+        Cada célula (dx, dy) diferente de (0, 0) recebe o número de comidas
+        encontradas ao longo da reta (ou diagonal) iniciando na posição do
+        agente e avançando na direção correspondente. O centro é preenchido com
+        uma etiqueta informativa apenas para depuração.
         """
+
         agent_x, agent_y = agent_position
 
-        def get_cell(x, y):
-            
-            # retorna o caractere do mapa ou 'X' se estiver fora dos limites
-            if y < 0 or y >= len(self.maze):
-                return 'X'
-            row = self.maze[y]
-            if x < 0 or x >= len(row):
-                return 'X'
-            return row[x]
+        max_y = len(self.maze)
 
-        # construir a matriz 3x3 (linha por linha)
+        def in_bounds(x, y):
+            return 0 <= y < max_y and 0 <= x < len(self.maze[y])
+
+        def count_food(dx, dy):
+            if dx == 0 and dy == 0:
+                return 0
+
+            cx, cy = agent_x + dx, agent_y + dy
+            count = 0
+            while in_bounds(cx, cy):
+                if self.maze[cy][cx] == 'o':
+                    count += 1
+                cx += dx
+                cy += dy
+            return count
+
         sensor_data = []
         for dy in (-1, 0, 1):
             row = []
             for dx in (-1, 0, 1):
                 if dx == 0 and dy == 0:
-                    # centro = direção atual
                     row.append(agent_direction)
                 else:
-                    cx = agent_x + dx
-                    cy = agent_y + dy
-                    row.append(get_cell(cx, cy))
+                    row.append(count_food(dx, dy))
             sensor_data.append(row)
 
         return sensor_data
