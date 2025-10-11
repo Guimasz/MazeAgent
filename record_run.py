@@ -21,8 +21,9 @@ def record_run(output_path='run.mp4', fps=5, cell_size=32, max_steps=1000):
     step = 0
     while step < max_steps:
         sensor = env.get_sensor(agent.position, agent.direction)
+        smell = env.get_smell(agent.position)
         agent.save_memory(sensor)
-        agent.set_direction(sensor)
+        agent.set_direction(sensor, smell)
         agent.move()
         if env.check_eaten_food(agent.position):
             agent.collect_food()

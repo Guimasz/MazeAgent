@@ -59,6 +59,46 @@ class Enviroment:
 
         return sensor_data
         
+    def get_smell(self, agent_position):
+        """Retorna uma matriz 3x3 com a contagem de comidas em cada direção.
+
+        Cada célula (dx, dy) diferente de (0, 0) recebe o número de comidas
+        encontradas ao longo da reta (ou diagonal) iniciando na posição do
+        agente e avançando na direção correspondente. O centro é preenchido com
+        zero apenas para manter o formato 3x3.
+        """
+
+        agent_x, agent_y = agent_position
+
+        max_y = len(self.maze)
+
+        def in_bounds(x, y):
+            return 0 <= y < max_y and 0 <= x < len(self.maze[y])
+
+        def count_food(dx, dy):
+            if dx == 0 and dy == 0:
+                return 0
+
+            cx, cy = agent_x + dx, agent_y + dy
+            count = 0
+            while in_bounds(cx, cy):
+                if self.maze[cy][cx] == 'X':
+                    break
+                if self.maze[cy][cx] == 'o':
+                    count += 1
+                cx += dx
+                cy += dy
+            return count
+
+        smell_data = []
+        for dy in (-1, 0, 1):
+            row = []
+            for dx in (-1, 0, 1):
+                row.append(count_food(dx, dy))
+            smell_data.append(row)
+
+        return smell_data
+
      
     
     def load_maze(self):

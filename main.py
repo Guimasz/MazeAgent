@@ -24,10 +24,11 @@ def run(env, agent, max_steps=200):
     while agent.steps < max_steps:
         # 1) sensor + salvar na memória
         sensor_data = env.get_sensor(agent.position, agent.direction)
+        smell_data = env.get_smell(agent.position)
         agent.save_memory(sensor_data)
 
         # 2) decidir próxima direção (atualiza agent.direction)
-        agent.set_direction(sensor_data)
+        agent.set_direction(sensor_data, smell_data)
 
         # 3) mover localmente (atualiza agent.steps e agent.visited)
         agent.move()

@@ -87,14 +87,15 @@ class Agent():
                 self.memory[absolute_pos] = observed_char
 
     
-    def set_direction(self, sensor_data):
-        """Atualiza `self.direction` com base no sensor 3x3 e na memória interna.
+    def set_direction(self, sensor_data, smell_data=None):
+        """Atualiza `self.direction` combinando sensor visual 3x3 e cheiro.
 
-        Estratégia (priorizada):
-        1) Se há comida adjacente, mova-se para ela.
-        2) Se houver comida em alguma diagonal e mais de um caminho possível, escolha o caminho que aproxima mais da comida visível.
-        3) Se não houver comida ao redor, prefira células adjacentes ainda não visitadas.
-        4) Na falta de opções novas, escolha qualquer direção possível (não parede).
+    Estratégia (priorizada):
+    1) Se há comida adjacente, mova-se para ela.
+    2) Usar o cheiro para priorizar direções com maior concentração de comida.
+    3) Se houver comida em alguma diagonal e mais de um caminho possível, escolha o caminho que aproxima mais da comida visível.
+    4) Se não houver comida ao redor, prefira células adjacentes ainda não visitadas.
+    5) Na falta de opções novas, escolha qualquer direção possível (não parede).
         """
 
         # Mapeamento de direções: cada direção contém o deslocamento (dx, dy) e posição no sensor 3x3
@@ -118,7 +119,7 @@ class Agent():
         ]
 
         # Candidate é um registro leve para legibilidade: direction, position, visit_count, is_new, potential
-        Candidate = namedtuple('Candidate', ['direction', 'position', 'visit_count', 'is_new', 'potential'])
+        Candidate = namedtuple('Candidate', ['direction', 'position', 'visit_count', 'is_new', 'potential', 'smell'])
 
         agent_x, agent_y = self.position
         walkable_directions = []  # Direções que não são parede
@@ -138,6 +139,13 @@ class Agent():
             if cell_content == 'X':
                 continue
 
+            smell_value = 0
+            if smell_data is not None:
+                try:
+                    smell_value = smell_data[info['sensor_row']][info['sensor_col']]
+                except (IndexError, TypeError):
+                    smell_value = 0
+
             # Calcular posição absoluta da célula vizinha
             neighbor_pos = (agent_x + info['dx'], agent_y + info['dy'])
             walkable_directions.append((direction, neighbor_pos))
@@ -153,10 +161,32 @@ class Agent():
                 position=neighbor_pos,
                 visit_count=self.visit_counts.get(neighbor_pos, 0),
                 is_new=neighbor_pos not in self.visit_counts,
-                potential=self._estimate_future_opportunities(neighbor_pos)
+                potential=self._estimate_future_opportunities(neighbor_pos),
+                smell=smell_value
             ))
 
-        # PASSO 2: Se há comida em diagonal, escolher direção que aproxima mais
+        # PASSO 2: Utilizar cheiro para privilegiar direções promissoras
+        if candidates and smell_data is not None:
+            smell_candidates = [c for c in candidates if c.smell > 0]
+            if smell_candidates:
+                new_smell = [c for c in smell_candidates if c.is_new]
+                pool = new_smell if new_smell else [c for c in smell_candidates if self.previous_position != c.position]
+
+                def smell_score(cand: Candidate):
+                    effective_smell = cand.smell / ((cand.visit_count + 1) ** 2)
+                    return (
+                        effective_smell + cand.potential / 2,
+                        -cand.visit_count,
+                        -priority_index[cand.direction]
+                    )
+
+                if pool:
+                    best_smell = max(pool, key=smell_score)
+                    if best_smell.smell / ((best_smell.visit_count + 1) ** 2) > 0.1:
+                        self.direction = best_smell.direction
+                        return
+
+        # PASSO 3: Se há comida em diagonal, escolher direção que aproxima mais
         if len(walkable_directions) > 1:
             food_diagonals = []
             
@@ -189,20 +219,22 @@ class Agent():
                     self.direction = best_direction
                     return
 
-        # PASSO 3: Escolher melhor célula usando logica de priorização
+        # PASSO 4: Escolher melhor célula usando logica de priorização
         if candidates:
             new_cells = [c for c in candidates if c.is_new]
 
             # Função de ordenação: prioriza potencial, evita revisitas, evita retrocesso, usa ordem de prioridade
             def score_candidate(cand: Candidate):
-                
+
                 is_backtrack = (self.previous_position == cand.position)
-                
+                smell_bonus = cand.smell / ((cand.visit_count + 1) ** 2)
+
                 return (
-                    cand.potential,           # 1º: maior potencial de exploração
-                    -cand.visit_count,        # 2º: menos visitada
-                    0 if is_backtrack else 1, # 3º: evitar retrocesso imediato
-                    -priority_index[cand.direction]  # 4º: ordem de prioridade N>L>S>O
+                    cand.potential + smell_bonus,  # áreas promissoras com leve bônus de cheiro
+                    1 if cand.is_new else 0,        # preferir células novas
+                    0 if is_backtrack else 1,       # evitar retrocesso imediato
+                    -cand.visit_count,              # menos visitada
+                    -priority_index[cand.direction] # ordem de prioridade
                 )
 
             # Escolher célula nova com melhor score
